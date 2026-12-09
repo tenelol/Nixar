@@ -1,54 +1,56 @@
 # nixar
 
-A small web framework that adds routing, middleware and a few response helpers on top of Go's standard `net/http`, packaged together with a Nix flake (a package, a project template and a NixOS module).
-
-Languages: English | [日本語](README.ja.md)
+Go標準の `net/http` に、ルーティング・ミドルウェア・レスポンス用のヘルパーを少しだけ足した小さなWebフレームワークと、それをビルド・配布するための Nix flake（パッケージ、テンプレート、NixOS モジュール）のセットです。
 
 > [!NOTE]
-> **Status (December 2026)**
-> This is a personal learning project. Development stopped in December 2025 and no further updates are planned.
-> It is not meant for production use. As listed under "Known limitations", it lacks much of what a real framework provides.
+> **このリポジトリの状態（2026年12月時点）**
+> Goを書く経験を積むことと、Webフレームワークが内部で何をしているかを理解することを目的に作った個人プロジェクトです。開発は2025年12月で止まっていて、今後更新する予定はありません。
+> 本番環境での利用は想定していません。下の「既知の制限」のとおり、実用のフレームワークと比べて足りない機能が多くあります。
 
-## About this repository
+## このリポジトリについて
 
-### How it was made
-- I started it in November 2025 to serve my own portfolio site (it was first called `mywebfw`).
-- Most of the code was put together by copying and pasting what came out of back-and-forth conversations with ChatGPT. I did not design and write every line myself.
-- In December 2025 I split the framework out of the portfolio, named it `nixar`, and added a `nix flake init` template and a NixOS module.
-- On 22 December 2025 I replaced the portfolio code with a sample app and added tests and a README. That was the last code change.
+### 目的
+- Goで実際に動くものを書いてみること
+- ルーティングやミドルウェアなど、Webフレームワークが `net/http` の上で何をしているのかを、小さく作って理解すること
 
-### Size
-- The framework itself (`framework/`, excluding tests) is about 280 lines and has no dependencies outside the Go standard library.
-- There are three tests: path-parameter routing, wildcard routing, and the no-cache headers on static files.
+### どうやって作ったか
+- 2025年11月、題材として自分のポートフォリオサイトを配信するところから作り始めました（最初の名前は `mywebfw`）。
+- コードの大部分は、ChatGPTと壁打ちしながら出てきたものをコピー＆ペーストして組み立てたものです。一行ずつ自分で設計・実装したものではありません。
+- 2025年12月に、フレームワーク部分をポートフォリオから切り分けて `nixar` と名付け、`nix flake init` 用のテンプレートと NixOS モジュールを付けました。
+- 2025年12月22日に、ポートフォリオのコードを取り除いてサンプルアプリに置き換え、テストとREADMEを追加しました。これが最後のコード変更です。
 
-### What was checked (9 December 2026, x86_64-linux)
-- `go vet ./...` and `go test ./...` pass
-- `nix build` and `nix flake check` (which runs the tests) pass
-- With the sample server running, `/`, `/about`, `/api/hello`, `/health` and `/static/style.css` return 200
-- The template unpacked with `nix flake init -t` builds with `nix build` (checked with nixpkgs pinned to the same revision as this repository's `flake.lock`)
-- The NixOS module was only checked at evaluation time. Whether the service actually starts on a machine or VM was not tested
+### 規模
+- フレームワーク本体（`framework/`、テストを除く）は約280行で、Go標準ライブラリ以外の依存はありません。
+- テストは3件です（パスパラメータとワイルドカードのルーティング、静的ファイルのキャッシュ無効ヘッダ）。
 
-## How it works
-`App` implements `http.Handler`, so it can be passed straight to `http.ListenAndServe`. A request goes through these steps:
+### 動作確認（2026年12月9日、x86_64-linux）
+- `go vet ./...` と `go test ./...` が通る
+- `nix build` と `nix flake check`（テストの実行を含む）が通る
+- サンプルサーバを起動すると、`/`、`/about`、`/api/hello`、`/health`、`/static/style.css` が 200 を返す
+- `nix flake init -t` で展開したテンプレートが `nix build` できる（nixpkgs は本体の `flake.lock` と同じリビジョンに固定して確認）
+- NixOS モジュールは設定の評価までを確認しました。実機やVMでサービスが起動するかは確認していません
 
-1. `App.ServeHTTP` wraps the middleware registered with `Use` around the router to build a handler chain. Middleware registered first ends up outermost. The chain is rebuilt on every request.
-2. It creates a `Context` holding the response writer, the request and the path parameters, and calls the head of the chain.
-3. At the innermost end, the router walks the routes in the order they were registered and calls the handler of the first route whose HTTP method and path both match. If none match, it returns 404.
-4. Paths are compared segment by segment, split on `/`. `:name` matches one segment and `*name` matches everything after it; the matched value is available as `ctx.Param("name")`.
-5. Any existing `http.Handler` can be registered as a nixar handler by wrapping it with `WrapHTTPHandler`. Static file serving is just the standard `http.FileServer` called this way.
+## 仕組み
+`App` は `http.Handler` を実装しているので、`http.ListenAndServe` にそのまま渡せます。1つのリクエストは次の順に処理されます。
 
-On the Nix side:
+1. `App.ServeHTTP` が、`Use` で登録されたミドルウェアをルーターの外側に巻き付けて、ハンドラの連鎖を作ります。先に登録したミドルウェアほど外側になります。この連鎖はリクエストのたびに組み直しています。
+2. レスポンスライター、リクエスト、パスパラメータをまとめた `Context` を作り、連鎖の先頭から呼び出します。
+3. 連鎖の一番内側でルーターが、登録された順にルートを調べ、HTTPメソッドとパスの両方が一致した最初のルートのハンドラを呼びます。どれにも一致しなければ 404 を返します。
+4. パスは `/` で区切ったセグメント単位で比べます。`:name` は1つのセグメントに、`*name` はそれ以降のすべてに一致し、一致した値は `ctx.Param("name")` で取り出せます。
+5. 既存の `http.Handler` は `WrapHTTPHandler` で包むと nixar のハンドラとして登録できます。静的ファイルの配信は、これを使って標準の `http.FileServer` を呼んでいるだけです。
 
-- `packages.default`: builds the sample server with `buildGoModule` and bundles its HTML and static files under `share/nixar/`.
-- `templates.default`: `nix flake init -t github:tenelol/nixar` unpacks a minimal app that imports nixar as a Go module.
-- `nixosModules.nixar`: runs the sample server as a systemd service.
+Nix 側の構成は次のとおりです。
 
-## Usage
+- `packages.default`: `buildGoModule` でサンプルサーバをビルドし、HTMLと静的ファイルを `share/nixar/` に同梱します。
+- `templates.default`: `nix flake init -t github:tenelol/nixar` で、nixar を Go モジュールとして読み込む最小アプリの雛形を展開します。
+- `nixosModules.nixar`: サンプルサーバを systemd サービスとして動かします。
+
+## 使い方
 
 > [!IMPORTANT]
-> The flake only supports `x86_64-linux`. `nix run` / `nix build` do not work on macOS and other systems (the Go module itself does).
+> flake は `x86_64-linux` 専用です。macOS などでは `nix run` / `nix build` は使えません（Goモジュールとしては使えます）。
 
-### Start from the template (Nix)
+### テンプレートから始める（Nix）
 ```bash
 mkdir myapp
 cd myapp
@@ -56,7 +58,7 @@ nix flake init -t github:tenelol/nixar
 nix run
 ```
 
-### Use as a Go module
+### Goモジュールとして使う
 ```bash
 go get github.com/tenelol/nixar
 ```
@@ -90,32 +92,32 @@ func main() {
 }
 ```
 
-The whole API:
+使えるAPIは次のとおりです。
 
-| API | What it does |
+| API | 内容 |
 | --- | --- |
-| `app.Get` / `Post` / `Put` / `Delete` / `Handle` | Register a route |
-| `app.Use` | Register middleware (app-wide) |
-| `ctx.Param` / `ctx.Query` / `ctx.QueryDefault` | Read path parameters and query values |
-| `ctx.JSON` | Write a JSON response |
-| `ctx.HTMLFile` | Serve an HTML file with caching disabled (no template rendering) |
-| `framework.Logging` | Middleware that logs method, path and duration |
-| `framework.Static` | Static file handler with no-cache headers |
-| `framework.WrapHTTPHandler` / `WrapHTTPHandlerFunc` | Wrap a standard `http.Handler` / `http.HandlerFunc` |
+| `app.Get` / `Post` / `Put` / `Delete` / `Handle` | ルートの登録 |
+| `app.Use` | ミドルウェアの登録（アプリ全体） |
+| `ctx.Param` / `ctx.Query` / `ctx.QueryDefault` | パスパラメータ・クエリの取得 |
+| `ctx.JSON` | JSONを返す |
+| `ctx.HTMLFile` | HTMLファイルをキャッシュ無効で返す（テンプレートの描画はなし） |
+| `framework.Logging` | メソッド・パス・処理時間をログに出すミドルウェア |
+| `framework.Static` | キャッシュ無効ヘッダ付きの静的ファイル配信 |
+| `framework.WrapHTTPHandler` / `WrapHTTPHandlerFunc` | 標準の `http.Handler` / `http.HandlerFunc` を包む |
 
-### Sample server in this repository
+### このリポジトリのサンプルサーバ
 ```bash
-nix run        # run
-nix build      # build
-nix develop    # dev shell (go, golangci-lint, air, Node.js 22)
+nix run        # 起動
+nix build      # ビルド
+nix develop    # 開発シェル（go, golangci-lint, air, Node.js 22）
 ```
 
-Flags:
-- `--port` (default: `8080`)
-- `--pages-dir` (default: `apps/simple`)
-- `--static-dir` (default: `static`)
+フラグ:
+- `--port`（既定値: `8080`）
+- `--pages-dir`（既定値: `apps/simple`）
+- `--static-dir`（既定値: `static`）
 
-### NixOS module
+### NixOS モジュール
 ```nix
 {
   inputs.nixar.url = "github:tenelol/nixar";
@@ -135,39 +137,39 @@ Flags:
 }
 ```
 
-Options: `enable`, `package`, `user`, `group`, `port`, `workingDir`, `extraArgs`, `openFirewall`. See the working-directory issue under "Known limitations".
+オプションは `enable`、`package`、`user`、`group`、`port`、`workingDir`、`extraArgs`、`openFirewall` です。下の「既知の制限」にある作業ディレクトリの問題に注意してください。
 
-## Known limitations
+## 既知の制限
 
-### Framework
-- A request with the wrong HTTP method gets 404, not 405.
-- `HEAD` requests do not match `GET` routes and get 404.
-- Routes are checked in registration order and the first match wins. For example, if `/users/:id` is registered before `/users/me`, the `/users/me` handler is never called.
-- A trailing slash is ignored (`/users/42/` also matches `/users/:id`).
-- Middleware can only be applied to the whole app. There are no route groups or per-route middleware.
-- There is no request-body handling (such as JSON binding), no error handling, and no panic recovery.
-- `Logging()` does not record the status code.
-- `Static()` always disables caching (a development-oriented choice). Because it uses the standard `http.FileServer` as is, requesting a directory shows a file listing.
-- There are two functions that write JSON, `ctx.JSON` and `framework.JSON`, which were never consolidated.
-- There are no release tags, so `go get` resolves to a date-based pseudo-version.
+### フレームワーク
+- HTTPメソッドが合わないときも、405 ではなく 404 を返します。
+- `HEAD` リクエストは `GET` のルートに一致せず、404 になります。
+- ルートは登録順に先頭から調べ、最初に一致したものを使います。たとえば `/users/:id` を `/users/me` より先に登録すると、`/users/me` のハンドラは呼ばれません。
+- パス末尾のスラッシュは無視されます（`/users/42/` も `/users/:id` に一致します）。
+- ミドルウェアはアプリ全体にしか掛けられません。ルートのグループ化やルート単位の指定はありません。
+- リクエストボディの読み取り（JSONのバインドなど）、エラー処理、panic からの復帰の仕組みはありません。
+- `Logging()` はステータスコードを記録しません。
+- `Static()` は常にキャッシュを無効にします（開発向けの挙動）。また、標準の `http.FileServer` をそのまま使っているため、ディレクトリにアクセスするとファイル一覧が表示されます。
+- JSONを返す関数が `ctx.JSON` と `framework.JSON` の2つあり、整理されていません。
+- リリースタグがないため、`go get` では日付入りの疑似バージョンになります。
 
 ### Nix
-- The flake is hard-coded to `x86_64-linux`.
-- The template's `go.mod` points to an older nixar commit (`f125699`), not the latest one.
-- The template has no `flake.lock`, so it uses whatever `nixos-24.05` is at the time of `nix flake init`.
-- The NixOS module does not create its working directory (default `/var/lib/nixar`). Unless it is created some other way, the service will most likely fail to start (not tested on a real machine).
-- The NixOS module's `openFirewall` defaults to `true`, so enabling the service opens the port.
-- The deprecated flake output `defaultPackage` is still there.
+- flake は `x86_64-linux` 固定です。
+- テンプレートの `go.mod` は、最新ではない少し前の nixar のコミット（`f125699`）を参照しています。
+- テンプレートには `flake.lock` がないため、`nix flake init` した時点の `nixos-24.05` が使われます。
+- NixOS モジュールは作業ディレクトリ（既定値 `/var/lib/nixar`）を作成しません。別に用意しないと、サービスの起動に失敗する可能性が高いです（実機では未確認）。
+- NixOS モジュールの `openFirewall` は既定値が `true` なので、有効にするとポートが開きます。
+- 現在は非推奨になっている flake の出力 `defaultPackage` が残っています。
 
-### Sample server
-- It calls `http.ListenAndServe` without any timeouts.
+### サンプルサーバ
+- `http.ListenAndServe` をタイムアウトの設定なしで呼んでいます。
 
-## Repository layout
-- `framework/` the framework
-- `cmd/server/` sample server entry point
-- `apps/simple/` sample HTML and API handler
-- `static/` static files for the sample server
-- `template/` `nix flake init` template (Go + Nix flake)
+## リポジトリ構成
+- `framework/` フレームワーク本体
+- `cmd/server/` サンプルサーバのエントリポイント
+- `apps/simple/` サンプルのHTMLとAPIハンドラ
+- `static/` サンプルサーバの静的ファイル
+- `template/` `nix flake init` 用のテンプレート（Go + Nix flake）
 
-## License
-MIT. See `LICENSE`.
+## ライセンス
+MIT。詳細は `LICENSE` を参照してください。
